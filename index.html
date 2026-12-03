@@ -463,7 +463,8 @@
 
   // ---- 命令表 ----
   const COMMANDS = {
-    help(){
+    help()
+    {
       out('<span class="t-rule">可用命令</span>');
       const list = [
         ['help','显示这份帮助'],
@@ -482,6 +483,17 @@
         ['uptime','运行时长'],
         ['clear','清屏'],
         ['exit','告辞'],
+      ];
+      for(const [c,d] of list){
+        out(`  <span class="t-key">${c.padEnd(12)}</span><span class="t-dim">${d}</span>`);
+      }
+      out('&nbsp;');
+    },
+    egg()
+    { 
+      out('<span class="t-rule">可用命令</span>');
+      const list = 
+      [
         ['moo / apt-get moo'],
         ['cowsay <text>'],
         ['matrix'],
@@ -492,12 +504,10 @@
       for(const [c,d] of list){
         out(`  <span class="t-key">${c.padEnd(12)}</span><span class="t-dim">${d}</span>`);
       }
-      out('&nbsp;');
-    },
     about(){
       out('<span class="t-rule">== about ============================================</span>');
       out('  纪鸣宇，MetaIdea。');
-      out('  泰州职业技术学院在读，方向是网络工程与运维自动化。');
+      out('  方向是网络工程与运维自动化。');
       out('  喜欢折腾自建服务和硬件。');
       out('  目前在找网络 / 运维方向的实习。');
       out('&nbsp;');
@@ -566,7 +576,7 @@
         'readme.md': 'MetaIdea 的个人主页。技术上是一个单文件 HTML + 一点 JS，跑在 nginx 上。',
         'about.txt': '纪鸣宇 / 网络工程 / 运维自动化 / 求职中',
         'todo.txt': '- 把简历投出去\n- 学 k8s\n- 给服务器加个监控面板',
-        'secret.txt': 'sudo: 想得美 🙂'
+        'secret.txt': 'sudo: OK'
       };
       if(!arg){ out('  <span class="t-err">cat: 缺少文件名</span>'); return; }
       const k = arg.toLowerCase();
