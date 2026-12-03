@@ -1,0 +1,756 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>metaidea@r720: ~</title>
+<style>
+  :root{
+    --bg:#0a0906; --screen:#0d0c08; --fg:#d8d2c4; --dim:#7a7264;
+    --amber:#ffb454; --green:#8bd450; --red:#e2564a; --line:#2a2620;
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    background:var(--bg);color:var(--fg);
+    font-family:"Cascadia Mono",ui-monospace,Consolas,"DejaVu Sans Mono","Courier New",monospace;
+    font-size:13.5px;line-height:1.62;overflow:hidden;
+    -webkit-tap-highlight-color:transparent;
+  }
+  .crt{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:16px;
+       background:radial-gradient(120% 100% at 50% 0%, #17140e 0%, #070605 70%);}
+  .screen{
+    position:relative;width:100%;max-width:1100px;height:100%;max-height:880px;
+    background:var(--screen);border:1px solid var(--line);border-radius:6px;
+    box-shadow:0 0 0 1px #000 inset,0 0 60px rgba(255,180,84,.05),0 30px 80px rgba(0,0,0,.8);
+    overflow:hidden;display:flex;flex-direction:column;cursor:text;
+  }
+  .screen::after{
+    content:"";position:absolute;inset:0;pointer-events:none;z-index:5;
+    background:repeating-linear-gradient(to bottom,
+        rgba(0,0,0,0) 0px, rgba(0,0,0,0) 2px,
+        rgba(0,0,0,.26) 3px, rgba(0,0,0,.26) 4px),
+      radial-gradient(120% 120% at 50% 50%, transparent 55%, rgba(0,0,0,.55) 100%);
+    mix-blend-mode:multiply;
+  }
+  .screen::before{
+    content:"";position:absolute;inset:0;pointer-events:none;z-index:6;
+    background:rgba(255,180,84,.012);animation:flicker 4.2s infinite steps(1);
+  }
+  @keyframes flicker{0%,96%,100%{opacity:.15}97%{opacity:.45}98%{opacity:.05}}
+
+  .bar{flex:0 0 auto;display:flex;align-items:center;gap:10px;padding:9px 14px;
+       border-bottom:1px solid var(--line);background:#100e09;font-size:12px;color:var(--dim);z-index:7;}
+  .dot{width:9px;height:9px;border-radius:50%;background:#2e2a22}
+  .dot.a{background:#5a3a1e}.dot.b{background:#3d4a22}
+  .bar .title{margin-left:6px}
+  .bar .right{margin-left:auto;color:#4a4438}
+
+  .term{flex:1 1 auto;overflow-y:auto;padding:18px 22px 60px;white-space:pre-wrap;
+        word-break:break-word;scrollbar-width:thin;scrollbar-color:#2a2620 transparent;z-index:7;}
+  .term::-webkit-scrollbar{width:8px}
+  .term::-webkit-scrollbar-thumb{background:#2a2620;border-radius:4px}
+  .term::-webkit-scrollbar-track{background:transparent}
+
+  .ts{color:#5a6a82}
+  .t-cmd{color:var(--green)}
+  .t-out{color:var(--fg)}
+  .t-dim{color:var(--dim)}
+  .t-ok{color:var(--green)}
+  .t-warn{color:var(--amber)}
+  .t-err{color:var(--red)}
+  .t-key{color:var(--amber)}
+  .t-pkg{color:#c9c2b2}
+  .t-link{color:var(--amber);text-decoration:none;border-bottom:1px dotted #6b5424}
+  .t-link:hover{color:#fff;background:#3a2c10}
+  .t-art{color:var(--amber);text-shadow:0 0 8px rgba(255,180,84,.35)}
+  .t-rule{color:#4a4030}
+
+  .cursor{display:inline-block;width:8px;height:1.05em;background:var(--amber);
+          vertical-align:-2px;animation:blink 1.05s steps(1) infinite}
+  @keyframes blink{0%,49%{opacity:1}50%,100%{opacity:0}}
+
+  .hint{position:absolute;right:16px;bottom:11px;z-index:8;font-size:11px;color:#4f4838}
+  .hint b{color:#7a6a44;font-weight:400}
+
+  #cmd{
+    position:absolute;left:-9999px;top:0;width:10px;height:10px;
+    opacity:0;border:0;outline:0;background:transparent;font-size:16px;
+  }
+  @media (max-width:640px){
+    body{font-size:11.5px}
+    .crt{padding:0}
+    .screen{max-height:none;height:100%;border-radius:0;border-left:0;border-right:0}
+    .term{padding:12px 12px 60px}
+  }
+</style>
+</head>
+<body>
+<div class="crt">
+  <div class="screen" id="screen">
+    <div class="bar">
+      <span class="dot a"></span><span class="dot b"></span><span class="dot"></span>
+      <span class="title">guest@metaidea-r720: ~ — zsh</span>
+      <span class="right" id="clock"></span>
+    </div>
+    <div class="term" id="term"></div>
+    <div class="hint" id="hint"><b>Enter</b> 开始 · 装完可敲命令</div>
+  </div>
+</div>
+<input id="cmd" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="terminal input">
+
+<script>
+(function(){
+  const term    = document.getElementById('term');
+  const clockEl = document.getElementById('clock');
+  const screen  = document.getElementById('screen');
+  const cmd     = document.getElementById('cmd');
+  const hint    = document.getElementById('hint');
+
+  let alive = true;
+  let phase = 'idle';          // idle | install | shell
+  let busy = false;
+
+  // ---------------- 顶栏时钟 ----------------
+  function tickClock(){
+    const d = new Date(), p = n => String(n).padStart(2,'0');
+    clockEl.textContent = `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+  }
+  tickClock(); setInterval(tickClock, 1000);
+
+  // ---------------- 真实时间戳（跟着真实流逝走） ----------------
+  function ts(){
+    const d = new Date(), p = n => String(n).padStart(2,'0');
+    return `<span class="ts">[${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} `
+         + `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}]:</span> `;
+  }
+
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  function el(tag, cls){ const e = document.createElement(tag); if(cls) e.className = cls; return e; }
+  function scrollBottom(){ term.scrollTop = term.scrollHeight; }
+
+  async function log(html, cls, delay){
+    if(delay) await sleep(delay);
+    if(!alive) return;
+    const d = el('div', cls || 't-out');
+    d.innerHTML = ts() + html;
+    term.appendChild(d); scrollBottom();
+  }
+  async function raw(html, cls, delay){
+    if(delay) await sleep(delay);
+    if(!alive) return;
+    const d = el('div', cls || 't-out');
+    d.innerHTML = html;
+    term.appendChild(d); scrollBottom();
+  }
+  async function typeLine(text, cls, speed){
+    const line = el('div', cls || 't-cmd');
+    const cur = el('span','cursor'); line.appendChild(cur);
+    term.appendChild(line); scrollBottom();
+    for(let i=0;i<text.length;i++){
+      if(!alive) return;
+      cur.insertAdjacentText('beforebegin', text[i]);
+      scrollBottom();
+      await sleep(speed || (text[i]===' '?6:12+Math.random()*14));
+    }
+    cur.remove(); line.appendChild(el('br'));
+  }
+  // 纯百分比进度条（解压用），按真实时间推进
+  async function timeBar(label, seconds){
+    const line = el('div','t-out');
+    line.innerHTML = ts() + label + ' ';
+    const bar = el('span'); bar.style.color = 'var(--amber)';
+    line.appendChild(bar); term.appendChild(line); scrollBottom();
+    const t0 = performance.now(), totalMs = seconds * 1000;
+    while(true){
+      if(!alive) return;
+      const k = Math.min(1, (performance.now() - t0) / totalMs);
+      const pct = Math.round(k*100), n = Math.round(k*24);
+      bar.textContent = '[' + '#'.repeat(n) + '-'.repeat(24-n) + '] ' + String(pct).padStart(3,' ') + '%';
+      scrollBottom();
+      if(k >= 1) break;
+      await sleep(200);
+    }
+  }
+
+  // 慢速下载进度条：按真实时间推进，带速度和剩余时间
+  async function slowProgress(label, totalMB, seconds){
+    const line = el('div','t-out');
+    line.innerHTML = ts() + label + ' ';
+    const bar = el('span'); bar.style.color = 'var(--amber)';
+    const extra = el('span'); extra.style.color = 'var(--dim)';
+    line.appendChild(bar); line.appendChild(extra);
+    term.appendChild(line); scrollBottom();
+
+    const t0 = performance.now();
+    const totalMs = seconds * 1000;
+    while(true){
+      if(!alive) return;
+      const elapsed = performance.now() - t0;
+      const k = Math.min(1, elapsed / totalMs);
+      const pct = Math.round(k*100);
+      const n = Math.round(k*24);
+      const got = (totalMB * k);
+      const speed = elapsed > 500 ? (got / (elapsed/1000)) : 0;
+      const eta = speed > 0 ? Math.max(0, Math.round((totalMB - got) / speed)) : 0;
+      bar.textContent = '[' + '#'.repeat(n) + '-'.repeat(24-n) + '] ' + String(pct).padStart(3,' ') + '%  ';
+      extra.textContent = `${got.toFixed(1)}MB/${totalMB}MB  ${speed.toFixed(1)}MB/s  eta ${eta}s`;
+      scrollBottom();
+      if(k >= 1) break;
+      await sleep(220);
+    }
+  }
+
+  // ---------------- 横幅 ----------------
+  const FONT = {
+    M:["M   M","MM MM","M M M","M   M","M   M"],
+    E:["EEEEE","E    ","EEEE ","E    ","EEEEE"],
+    T:["TTTTT","  T  ","  T  ","  T  ","  T  "],
+    A:["  A  "," A A ","AAAAA","A   A","A   A"],
+    I:["IIIII","  I  ","  I  ","  I  ","IIIII"],
+    D:["DDDD ","D   D","D   D","D   D","DDDD "]
+  };
+  const BANNER = [0,1,2,3,4].map(row =>
+    "METAIDEA".split("").map(ch => FONT[ch][row]).join(" "));
+
+  // ---------------- 安装日志数据 ----------------
+  const PIP = [
+    ["flask","3.0.3","flask-3.0.3-py3-none-any.whl","101 kB"],
+    ["jinja2","3.1.4","jinja2-3.1.4-py3-none-any.whl","133 kB"],
+    ["werkzeug","3.0.3","werkzeug-3.0.3-py3-none-any.whl","225 kB"],
+    ["click","8.1.7","click-8.1.7-py3-none-any.whl","97 kB"],
+    ["itsdangerous","2.2.0","itsdangerous-2.2.0-py3-none-any.whl","16 kB"],
+    ["markupsafe","2.1.5","MarkupSafe-2.1.5-cp312-cp312-manylinux_2_17_x86_64.whl","27 kB"],
+    ["gunicorn","22.0.0","gunicorn-22.0.0-py3-none-any.whl","85 kB"],
+    ["requests","2.32.3","requests-2.32.3-py3-none-any.whl","64 kB"],
+    ["urllib3","2.2.2","urllib3-2.2.2-py3-none-any.whl","121 kB"],
+    ["certifi","2024.7.4","certifi-2024.7.4-py3-none-any.whl","162 kB"],
+    ["charset-normalizer","3.3.2","charset_normalizer-3.3.2-cp312-cp312-manylinux_x86_64.whl","142 kB"],
+    ["idna","3.7","idna-3.7-py3-none-any.whl","66 kB"],
+    ["numpy","2.0.1","numpy-2.0.1-cp312-cp312-manylinux_x86_64.whl","17.3 MB"],
+    ["pandas","2.2.2","pandas-2.2.2-cp312-cp312-manylinux_x86_64.whl","12.6 MB"],
+    ["python-dateutil","2.9.0","python_dateutil-2.9.0-py2.py3-none-any.whl","229 kB"],
+    ["pytz","2024.1","pytz-2024.1-py2.py3-none-any.whl","346 kB"],
+    ["tzdata","2024.1","tzdata-2024.1-py2.py3-none-any.whl","342 kB"],
+    ["lxml","5.2.2","lxml-5.2.2-cp312-cp312-manylinux_x86_64.whl","8.1 MB"],
+    ["beautifulsoup4","4.12.3","beautifulsoup4-4.12.3-py3-none-any.whl","125 kB"],
+    ["pyyaml","6.0.1","PyYAML-6.0.1-cp312-cp312-manylinux_x86_64.whl","805 kB"],
+    ["psutil","6.0.0","psutil-6.0.0-cp36-abi3-manylinux_x86_64.whl","502 kB"]
+  ];
+
+  // ---------------- 阶段 1：待机 ----------------
+  async function showIdle(){
+    phase = 'idle';
+    term.innerHTML = '';
+    for(const l of BANNER){ await raw(l.replace(/</g,'&lt;'), 't-art', 40); }
+    await raw('&nbsp;', 't-dim', 120);
+    await raw('<span class="t-dim">  v2026.12 · interactive terminal</span>', 't-out', 60);
+    await raw('&nbsp;', 't-dim', 180);
+    promptLine = el('div','t-cmd');
+    term.appendChild(promptLine);
+    renderPrompt();
+    hint.innerHTML = '<b>y</b> 开始安装 · <b>n</b> 直接进终端';
+    cmd.focus();
+  }
+
+  // ---------------- 阶段 2：安装 ----------------
+  async function runInstall(){
+    if(busy) return;
+    busy = true; phase = 'install'; alive = true;
+    term.innerHTML = '';
+    fakeNow = new Date();
+    hint.innerHTML = '<b>Esc</b> 跳过';
+
+    await typeLine('sudo ./install --profile metaidea --build-from python:3.12-slim', 't-cmd', 9);
+    await sleep(150);
+
+    // docker —— 慢速拉取（真实等待）
+    await log('<span class="t-dim">Unable to find image \'python:3.12-slim\' locally</span>', 60);
+    await log('<span class="t-dim">3.12-slim: Pulling from library/python</span>', 400);
+    await raw(ts() + '<span class="t-warn">WARNING: Retrying (Retry(total=4)) after connection broken by \'ReadTimeoutError\': HTTPSConnectionPool(host=\'registry-1.docker.io\', port=443): Read timed out.</span>', 't-out', 900);
+    await log('<span class="t-dim">重新连接 registry-1.docker.io …</span>', 700);
+    await slowProgress('downloading', 167.7, 7);
+    await log('<span class="t-ok">Status: Downloaded newer image for python:3.12-slim</span>', 200);
+    await log('<span class="t-dim">容器已启动 · id a3f9c2e1 · 挂载 /opt/site -&gt; /app</span>', 150);
+    await raw('&nbsp;', 't-dim', 150);
+
+    // apt
+    await log('<span class="t-cmd">root@a3f9c2e1:/# apt-get install -y curl ca-certificates tzdata</span>', 80);
+    for(const p of ['curl','ca-certificates','tzdata','libssl3','openssl','zlib1g']){
+      await log(`<span class="t-ok">Setting up</span> <span class="t-pkg">${p}</span> …`, 120);
+    }
+    await log('<span class="t-dim">Processing triggers for libc-bin (2.39-0ubuntu8.4) …</span>', 250);
+    await raw('&nbsp;', 't-dim', 150);
+
+    // pip —— 按包大小给真实等待
+    const mb = s => {
+      const m = s.match(/([\d.]+)\s*(kB|MB)/);
+      if(!m) return 0.2;
+      return m[2] === 'MB' ? parseFloat(m[1]) : parseFloat(m[1]) / 1024;
+    };
+    await log('<span class="t-cmd">root@a3f9c2e1:/app# pip install -r requirements.txt</span>', 80);
+    await log('<span class="t-dim">Looking in indexes: https://pypi.org/simple</span>', 400);
+    for(const [n,v,w,s] of PIP){
+      await log(`<span class="t-pkg">  Collecting ${n}==${v}</span>`, 180);
+      if(n === 'lxml'){
+        await log('<span class="t-warn">  WARNING: Retrying (Retry(total=2)) after connection broken by \'ReadTimeoutError\': Read timed out. (read timeout=15)</span>', 600);
+      }
+      await log(`<span class="t-pkg">    Downloading ${w} (${s})</span>`, 220 + Math.random()*230);
+    }
+    await log('<span class="t-dim">Building wheels for collected packages: psutil, lxml</span>', 400);
+    await log('<span class="t-dim">  Building wheel for psutil (pyproject.toml) … done</span>', 700);
+    await log('<span class="t-dim">  Building wheel for lxml (pyproject.toml) … done</span>', 900);
+    await log('<span class="t-ok">Successfully installed flask-3.0.3 jinja2-3.1.4 … (21 packages)</span>', 250);
+    await log('<span class="t-warn">WARNING: You are using pip version 24.0; however, version 24.3.1 is available.</span>', 150);
+    await raw('&nbsp;', 't-dim', 150);
+
+    // 解压
+    await raw('<span class="t-dim">Size = 167680028</span>', 120);
+    await raw('<span class="t-dim">Type = 7z</span>', 90);
+    await raw('<span class="t-dim">Method = LZMA:626m BCJ2</span>', 90);
+    await timeBar('解压进度', 5);
+    await log('<span class="t-ok">解压成功</span>', 260);
+    await log('<span class="t-dim">准备修改 package.json 文件…</span>', 380);
+    await log('<span class="t-dim">已创建 package.json 备份</span>', 420);
+    await log('<span class="t-ok">已成功将启动脚本路径替换为 ./metaidea/run.py</span>', 460);
+    for(const f of ['app.py','wsgi.py','requirements.txt','entrypoint.sh','nginx.conf',
+                    'templates/index.html','static/app.css','static/app.js','README.md','LICENSE']){
+      await log(`<span class="t-dim">已复制: ${f}</span>`, 330);
+    }
+    await log('<span class="t-ok">文件复制完成</span>', 420);
+    await log('<span class="t-rule">===== 安装完成 =====</span>', 520);
+    await raw('&nbsp;', 't-dim', 220);
+
+    // 启动服务
+    await log('<span class="t-cmd">root@a3f9c2e1:/app# systemctl start metaidea.service</span>', 420);
+    await log('<span class="t-ok">● metaidea.service - MetaIdea personal site</span>', 380);
+    await log('<span class="t-dim">   Loaded: loaded (/etc/systemd/system/metaidea.service; enabled)</span>', 320);
+    await log('<span class="t-dim">   Active: </span><span class="t-ok">active (running)</span><span class="t-dim"> since Thu 2026-12-03 12:31:23 CST</span>', 340);
+    await log('<span class="t-dim">   Main PID: 4127 (gunicorn)</span>', 300);
+    await log('<span class="t-dim">   Memory: 42.6M · CPU: 1.2s</span>', 280);
+    await log('<span class="t-ok">   listening on 127.0.0.1:8080</span>', 360);
+    await log('<span class="t-ok">[ OK ] 服务已启动</span>', 440);
+    await raw('&nbsp;', 't-dim', 220);
+
+    // 身份
+    await raw('<span class="t-rule">== metadata =========================================</span>', 360);
+    await log('  <span class="t-key">name</span>      纪鸣宇 <span class="t-dim">/ MetaIdea</span>', 420);
+    await log('  <span class="t-key">alias</span>     <span class="t-warn">MetaData</span> <span class="t-dim">→ MetaIdea（昵称的灵感来源）</span>', 380);
+    await log('  <span class="t-key">role</span>      网络工程 · 运维自动化', 380);
+    await log('  <span class="t-key">school</span>    泰州职业技术学院', 380);
+    await log('  <span class="t-key">status</span>    <span class="t-ok">求职中 · 实习岗</span>', 380);
+    await log('  <span class="t-key">host</span>      r720 · ubuntu 24.04 · 40 core / 31 GB', 380);
+    await raw('&nbsp;', 't-dim', 200);
+
+    await raw('<span class="t-ok">[ OK ]</span> 安装完成，已进入交互模式。', 260);
+    await raw('<span class="t-dim">输入 </span><span class="t-key">help</span><span class="t-dim"> 查看可用命令，或按 </span><span class="t-key">↑</span><span class="t-dim"> 翻历史。</span>', 220);
+    await raw('&nbsp;', 't-dim', 160);
+
+    busy = false;
+    enterShell();
+  }
+
+  // ---------------- 阶段 3：交互 shell ----------------
+  let promptLine = null;
+
+  function enterShell(){
+    phase = 'shell';
+    hint.innerHTML = '<b>help</b> 查看命令';
+    promptLine = el('div','t-cmd');
+    term.appendChild(promptLine);
+    renderPrompt();
+    scrollBottom();
+    cmd.focus();
+  }
+
+  function promptStr(){
+    return phase === 'idle' ? '开始安装 MetaIdea [y/n]:' : 'guest@metaidea-r720:~$';
+  }
+
+  function renderPrompt(){
+    if(!promptLine) return;
+    const v = cmd.value;
+    promptLine.innerHTML = promptStr() + ' ' + escapeHtml(v) + '<span class="cursor"></span>';
+    scrollBottom();
+  }
+
+  function escapeHtml(s){
+    return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  }
+
+  function echoCmd(text){
+    const d = el('div','t-cmd');
+    d.innerHTML = promptStr() + ' ' + escapeHtml(text);
+    term.appendChild(d);
+    scrollBottom();
+  }
+
+  function out(html, cls){
+    const d = el('div', cls || 't-out');
+    d.innerHTML = html;
+    term.appendChild(d); scrollBottom();
+  }
+
+  // ---------------- 彩蛋 ----------------
+  function mooCow(){
+    const art = [
+      '         (__)',
+      '         (oo)',
+      '   /------\\/',
+      '  / |    ||',
+      ' *  /\\---/\\',
+      '    ~~   ~~'
+    ];
+    for(const l of art) out('<span class="t-art">' + l + '</span>');
+    out('  <span class="t-warn">此 MI 具有超级牛力。</span>');
+  }
+
+  function cowSay(t){
+    const msg = ' ' + t + ' ';
+    const bar = '-'.repeat(msg.length);
+    out('<span class="t-art"> ' + bar + '</span>');
+    out('<span class="t-art"> &lt; ' + escapeHtml(t) + ' &gt;</span>');
+    out('<span class="t-art"> ' + bar + '</span>');
+    out('<span class="t-art">        \\   ^__^</span>');
+    out('<span class="t-art">         \\  (oo)\\_______</span>');
+    out('<span class="t-art">            (__)\\       )\\/\\</span>');
+    out('<span class="t-art">                ||----w |</span>');
+    out('<span class="t-art">                ||     ||</span>');
+  }
+
+  let rainTimer = null;
+  function matrixRain(){
+    if(rainTimer){ return; }
+    const c = document.createElement('canvas');
+    c.style.cssText = 'position:fixed;inset:0;z-index:9;pointer-events:none;opacity:.8';
+    c.width = window.innerWidth; c.height = window.innerHeight;
+    document.body.appendChild(c);
+    const ctx = c.getContext('2d');
+    const size = 16;
+    const cols = Math.floor(c.width / size);
+    const drops = [];
+    for(let i=0;i<cols;i++) drops[i] = Math.random() * c.height / size;
+    const chars = 'アイウエオカキクケコサシスセソタチツテトナニヌネノ0123456789ABCDEF@#$%&';
+    rainTimer = setInterval(() => {
+      ctx.fillStyle = 'rgba(10,9,6,.18)';
+      ctx.fillRect(0,0,c.width,c.height);
+      ctx.fillStyle = '#8bd450';
+      ctx.font = size + 'px monospace';
+      for(let i=0;i<cols;i++){
+        const ch = chars[Math.floor(Math.random()*chars.length)];
+        ctx.fillText(ch, i*size, drops[i]*size);
+        if(drops[i]*size > c.height && Math.random() > 0.975) drops[i] = 0;
+        drops[i]++;
+      }
+    }, 50);
+    setTimeout(() => {
+      clearInterval(rainTimer); rainTimer = null;
+      c.remove();
+    }, 4200);
+  }
+
+  async function fakePing(host){
+    out('  <span class="t-dim">PING ' + escapeHtml(host) + ' (221.229.168.103): 56 data bytes</span>');
+    for(let i=0;i<4;i++){
+      await sleep(430);
+      const t = (17 + Math.random()*9).toFixed(1);
+      out('  <span class="t-dim">64 bytes from ' + escapeHtml(host) + ': icmp_seq=' + i + ' ttl=52 time=' + t + ' ms</span>');
+    }
+    await sleep(260);
+    out('  <span class="t-dim">--- ' + escapeHtml(host) + ' ping statistics ---</span>');
+    out('  <span class="t-dim">4 packets transmitted, 4 packets received, 0.0% packet loss</span>');
+  }
+
+  // ---- 命令表 ----
+  const COMMANDS = {
+    help(){
+      out('<span class="t-rule">可用命令</span>');
+      const list = [
+        ['help','显示这份帮助'],
+        ['about','关于我'],
+        ['whoami','我是谁'],
+        ['skills','技能栈'],
+        ['projects','项目列表'],
+        ['services','自建服务状态'],
+        ['contact','联系方式'],
+        ['mc','Minecraft 服务器地址'],
+        ['neofetch','系统信息'],
+        ['ls','看看有什么文件'],
+        ['cat <file>','读取文件内容'],
+        ['install','重播安装过程'],
+        ['date','当前时间'],
+        ['uptime','运行时长'],
+        ['clear','清屏'],
+        ['exit','告辞'],
+        ['—— 彩蛋 ——',''],
+        ['moo / apt-get moo','🐄 超级牛力'],
+        ['cowsay <text>','让牛说句话'],
+        ['matrix','数字雨'],
+        ['ping <host>','假的 ping'],
+        ['fortune','随机一句'],
+        ['make sandwich','好的。']
+      ];
+      for(const [c,d] of list){
+        out(`  <span class="t-key">${c.padEnd(12)}</span><span class="t-dim">${d}</span>`);
+      }
+      out('&nbsp;');
+    },
+    about(){
+      out('<span class="t-rule">== about ============================================</span>');
+      out('  纪鸣宇，网名 MetaIdea。');
+      out('  泰州职业技术学院在读，方向是网络工程与运维自动化。');
+      out('  喜欢把重复的事情写成脚本，也喜欢折腾自建服务和硬件。');
+      out('  目前在找网络 / 运维方向的实习。');
+      out('&nbsp;');
+    },
+    whoami(){
+      out('  <span class="t-key">纪鸣宇</span> <span class="t-dim">(MetaIdea) · 网络工程 / 运维自动化 · 求职中</span>');
+    },
+    skills(){
+      out('<span class="t-rule">== skills ===========================================</span>');
+      const s = [
+        ['networking','TCP/IP · Wireshark · 802.1x'],
+        ['os','Linux · systemd · VMware'],
+        ['scripting','Python · Shell · Selenium'],
+        ['web','HTML/CSS/JS · Nginx'],
+        ['ops','Git · frp 内网穿透 · 自动化']
+      ];
+      for(const [m,d] of s) out(`  <span class="t-ok">[ OK ]</span> <span class="t-key">${m}</span> <span class="t-dim">— ${d}</span>`);
+      out('&nbsp;');
+    },
+    projects(){
+      out('<span class="t-rule">== projects =========================================</span>');
+      out('  <span class="t-key">01</span> 校园网自动认证脚本   <span class="t-dim">python · shell · systemd</span>');
+      out('      <span class="t-dim">802.1x 断线自动重连，7×24 守护运行</span>');
+      out('  <span class="t-key">02</span> 图片批量抓取工具     <span class="t-dim">selenium · python</span>');
+      out('      <span class="t-dim">综测审核自动化，几天的手工操作压到几分钟</span>');
+      out('  <span class="t-key">03</span> 自建模组服务器       <span class="t-dim">neoforge · linux · frp</span>');
+      out('      <span class="t-dim">26 个模组，开机自启、优雅停服、内网穿透</span>');
+      out('  <span class="t-key">04</span> 硬件温控与远程管理   <span class="t-dim">it87 · hwmon · x11</span>');
+      out('      <span class="t-dim">直接写 Super I/O 调 PWM，闲置 3260 → 1100 转</span>');
+      out('&nbsp;');
+    },
+    services(){
+      out('<span class="t-rule">== services =========================================</span>');
+      out('  <span class="t-ok">●</span> mc.metaidea.net      <span class="t-dim">1.21.1 · 26 mods · online</span>');
+      out('  <span class="t-ok">●</span> metaidea.net         <span class="t-dim">this page · nginx</span>');
+      out('  <span class="t-dim">○ camera / relay       internal only</span>');
+      out('&nbsp;');
+    },
+    contact(){
+      out('<span class="t-rule">== contact ==========================================</span>');
+      out('  <span class="t-key">mail</span>  <a class="t-link" href="mailto:2512652436@qq.com">2512652436@qq.com</a>');
+      out('  <span class="t-key">gh  </span>  <a class="t-link" href="https://github.com/MetaIdea01" target="_blank" rel="noopener">github.com/MetaIdea01</a>');
+      out('&nbsp;');
+    },
+    mc(){
+      out('  <span class="t-ok">●</span> Minecraft 生存服 <span class="t-key">mc.metaidea.net</span> <span class="t-dim">(1.21.1 · NeoForge · 26 mods)</span>');
+      out('  <span class="t-dim">在游戏里「添加服务器」填上面这个地址即可。</span>');
+    },
+    neofetch(){
+      out('<span class="t-art">       .-.       </span>  <span class="t-key">guest@metaidea-r720</span>');
+      out('<span class="t-art">      |_|_       </span>  <span class="t-dim">-------------------</span>');
+      out('<span class="t-art">      |_|_|      </span>  <span class="t-key">OS</span>      Ubuntu 24.04 LTS');
+      out('<span class="t-art">      |_|_|_     </span>  <span class="t-key">Host</span>    Dell PowerEdge R720');
+      out('<span class="t-art">      |_|_|_|    </span>  <span class="t-key">Kernel</span>  7.0.0-44-generic');
+      out('<span class="t-art">      |_|_|_|    </span>  <span class="t-key">CPU</span>     40 core');
+      out('<span class="t-art">      |_|_|_|    </span>  <span class="t-key">Memory</span>  31 GB');
+      out('<span class="t-art">      |_|_|_|    </span>  <span class="t-key">Shell</span>   zsh 5.9');
+      out('  <span class="t-dim">■</span> <span class="t-warn">■</span> <span class="t-ok">■</span> <span class="t-dim">■ ■ ■ ■ ■</span>');
+    },
+    ls(){
+      out('  <span class="t-key">app.py</span>   <span class="t-dim">entrypoint.sh</span>  <span class="t-dim">nginx.conf</span>   <span class="t-dim">README.md</span>');
+      out('  <span class="t-key">static/</span>  <span class="t-key">templates/</span>     <span class="t-dim">LICENSE</span>');
+    },
+    cat(arg){
+      const files = {
+        'readme.md': 'MetaIdea 的个人主页。技术上是一个单文件 HTML + 一点 JS，跑在 nginx 上。',
+        'about.txt': '纪鸣宇 / 网络工程 / 运维自动化 / 求职中',
+        'todo.txt': '- 把简历投出去\n- 学 k8s\n- 给服务器加个监控面板',
+        'secret.txt': 'sudo: 想得美 🙂'
+      };
+      if(!arg){ out('  <span class="t-err">cat: 缺少文件名</span>'); return; }
+      const k = arg.toLowerCase();
+      if(files[k]) out('  ' + escapeHtml(files[k]));
+      else out(`  <span class="t-err">cat: ${escapeHtml(arg)}: 没有那个文件或目录</span>`);
+    },
+    date(){
+      const d = new Date();
+      out('  ' + d.toString());
+    },
+    uptime(){
+      const s = Math.floor(performance.now()/1000);
+      out(`  ${Math.floor(s/60)} 分 ${s%60} 秒（本页运行时长）`);
+    },
+    clear(){
+      term.innerHTML = '';
+      promptLine = el('div','t-cmd');
+      term.appendChild(promptLine);
+      renderPrompt();
+    },
+    install(){
+      out('<span class="t-dim">重新播放安装过程…</span>');
+      setTimeout(()=>{ runInstall(); }, 300);
+      return true; // 特殊处理
+    },
+    exit(){
+      out('<span class="t-dim">再见 👋</span>');
+      out('<span class="t-dim">（点击任意处重新开始）</span>');
+      phase = 'idle';
+      return true;
+    },
+    sudo(){
+      out('  <span class="t-err">guest 不在 sudoers 文件中。此事将被报告。</span>');
+    },
+    'rm': function(){ out('  <span class="t-err">rm: 拒绝执行。这个页面我还想留着。</span>'); },
+    'cd': function(){ },
+    moo(){ mooCow(); },
+    'apt-get'(arg){
+      if((arg || '').trim() === 'moo'){ mooCow(); return; }
+      out('  <span class="t-dim">apt 2.7.14 (amd64)</span>');
+      out('  <span class="t-dim">用法: apt-get [选项] 命令</span>');
+      out('  <span class="t-dim">提示：试试 </span><span class="t-key">apt-get moo</span>');
+    },
+    cowsay(arg){ cowSay(arg || 'MetaIdea'); },
+    matrix(){ out('  <span class="t-dim">Wake up, Neo…</span>'); matrixRain(); },
+    ping(arg){
+      out('  <span class="t-dim">正在 ping…</span>');
+      fakePing(arg || 'metaidea.net');
+    },
+    'make'(arg){
+      if(/sandwich|三明治/i.test(arg || '')) out('  <span class="t-dim">好的。</span>');
+      else out('  <span class="t-err">make: *** 没有指明目标并且找不到 makefile。停止。</span>');
+    },
+    'rm-rf'(){ out('  <span class="t-err">已阻止：这个页面我还想留着。</span>'); },
+    fortune(){
+      const list = [
+        '「先让它跑起来，再让它跑对。」',
+        '「删库跑路之前，先备份。」',
+        '「所有问题都能用一个中间层解决，除了中间层太多的问题。」',
+        '「能 ping 通不代表能访问，能访问不代表能登录。」',
+        '「重启解决 90% 的问题，剩下 10% 需要重装。」',
+        '「文档写着『临时方案』的那行代码，已经在生产跑了三年。」'
+      ];
+      out('  <span class="t-warn">' + list[Math.floor(Math.random()*list.length)] + '</span>');
+    },
+    vim(){ out('  <span class="t-err">vim: 在这个终端里，你只会被困住。已自动退出。</span>'); },
+    ':q'(){ out('  <span class="t-dim">你逃出来了。</span>'); },
+    'pwd': function(){ out('  /app'); }
+  };
+
+  const ALIASES = { 'll':'ls', 'dir':'ls', '?':'help', 'man':'help', 'info':'about', 'me':'whoami' };
+
+  function runCommand(line){
+    const parts = line.trim().split(/\s+/);
+    const name = parts[0].toLowerCase();
+    const arg = parts.slice(1).join(' ');
+    if(!name) return;
+    const key = ALIASES[name] || name;
+    const fn = COMMANDS[key];
+    if(!fn){
+      out(`  <span class="t-err">zsh: command not found: ${escapeHtml(name)}</span>`);
+      out('  <span class="t-dim">输入 </span><span class="t-key">help</span><span class="t-dim"> 看看有哪些命令</span>');
+      return;
+    }
+    return fn(arg);
+  }
+
+  // ---------------- 输入处理 ----------------
+  cmd.addEventListener('input', renderPrompt);
+
+  cmd.addEventListener('keydown', e => {
+    if(phase === 'idle'){
+      if(e.key === 'Enter'){
+        e.preventDefault();
+        const v = cmd.value.trim().toLowerCase();
+        if(promptLine) promptLine.remove();   // 先移除旧输入行，避免和回显重复
+        echoCmd(cmd.value);
+        cmd.value = '';
+        if(v === 'y' || v === 'yes' || v === '是' || v === '1'){
+          runInstall();
+          return;
+        }
+        if(v === 'n' || v === 'no' || v === '否' || v === '0'){
+          out('  <span class="t-dim">好的，跳过安装，直接进入终端。</span>');
+          out('&nbsp;');
+          enterShell();
+          return;
+        }
+        out('  <span class="t-err">请输入 y 或 n</span>');
+        term.appendChild(promptLine);
+        renderPrompt();
+      }
+      return;
+    }
+    if(phase === 'install'){
+      if(e.key === 'Escape' || e.key === 'Enter'){
+        e.preventDefault();
+        // 跳过：直接把剩余内容跑完会很突兀，这里直接进 shell
+        alive = false;
+        setTimeout(()=>{ alive = true; term.innerHTML=''; busy=false; enterShell(); }, 0);
+        e.stopPropagation();
+      }
+      return;
+    }
+    // shell
+    if(e.key === 'Enter'){
+      e.preventDefault();
+      const line = cmd.value;
+      echoCmd(line);                    // 1. 回显输入的命令
+      cmd.value = '';
+      if(line.trim()){
+        history.push(line);
+        histIdx = history.length;
+      }
+      try { runCommand(line); }         // 2. 输出命令结果
+      catch(err){ out('  <span class="t-err">执行出错: ' + escapeHtml(err.message) + '</span>'); }
+      term.appendChild(promptLine);     // 3. 输入行移到所有输出之后
+      renderPrompt();
+      return;
+    }
+    if(e.key === 'ArrowUp'){
+      e.preventDefault();
+      if(histIdx > 0){ histIdx--; cmd.value = history[histIdx] || ''; renderPrompt(); }
+      return;
+    }
+    if(e.key === 'ArrowDown'){
+      e.preventDefault();
+      if(histIdx < history.length - 1){ histIdx++; cmd.value = history[histIdx] || ''; }
+      else { histIdx = history.length; cmd.value = ''; }
+      renderPrompt();
+      return;
+    }
+    if(e.key === 'Tab'){
+      e.preventDefault();
+      const v = cmd.value.trim();
+      if(!v) return;
+      const names = Object.keys(COMMANDS).concat(Object.keys(ALIASES));
+      const hit = names.filter(n => n.startsWith(v.toLowerCase()));
+      if(hit.length === 1){ cmd.value = hit[0] + ' '; renderPrompt(); }
+      else if(hit.length > 1){ out('  ' + hit.map(h=>`<span class="t-key">${h}</span>`).join('  ')); }
+      return;
+    }
+    if(e.ctrlKey && e.key.toLowerCase() === 'l'){
+      e.preventDefault();
+      COMMANDS.clear();
+      return;
+    }
+  });
+
+  let history = [], histIdx = 0;
+
+  // 点击聚焦
+  document.addEventListener('mousedown', () => { setTimeout(()=>cmd.focus(), 0); });
+  document.addEventListener('touchstart', () => { setTimeout(()=>cmd.focus(), 0); }, {passive:true});
+
+  // 空闲时点击/按键也可开始
+  document.addEventListener('keydown', e => {
+    if(phase === 'idle' && (e.key === 'Enter' || e.key === ' ')) { /* 已由 cmd 处理 */ }
+  });
+
+  // ---------------- 启动 ----------------
+  showIdle().then(()=> cmd.focus());
+})();
+</script>
+</body>
+</html>
