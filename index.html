@@ -70,8 +70,6 @@
           vertical-align:-2px;animation:blink 1.05s steps(1) infinite}
   @keyframes blink{0%,49%{opacity:1}50%,100%{opacity:0}}
 
-  .hint{position:absolute;right:16px;bottom:11px;z-index:8;font-size:11px;color:#4f4838}
-  .hint b{color:#7a6a44;font-weight:400}
 
   #cmd{
     position:absolute;left:-9999px;top:0;width:10px;height:10px;
@@ -94,7 +92,6 @@
       <span class="right" id="clock"></span>
     </div>
     <div class="term" id="term"></div>
-    <div class="hint" id="hint"><b>Enter</b> 开始 · 装完可敲命令</div>
   </div>
 </div>
 <input id="cmd" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="terminal input">
@@ -105,7 +102,6 @@
   const clockEl = document.getElementById('clock');
   const screen  = document.getElementById('screen');
   const cmd     = document.getElementById('cmd');
-  const hint    = document.getElementById('hint');
 
   let alive = true;
   let phase = 'idle';          // idle | install | shell
@@ -249,7 +245,6 @@
     promptLine = el('div','t-cmd');
     term.appendChild(promptLine);
     renderPrompt();
-    hint.innerHTML = '<b>y</b> 开始安装 · <b>n</b> 直接进终端';
     cmd.focus();
   }
 
@@ -259,7 +254,6 @@
     busy = true; phase = 'install'; alive = true;
     term.innerHTML = '';
     fakeNow = new Date();
-    hint.innerHTML = '<b>Esc</b> 跳过';
 
     await typeLine('sudo ./install --profile metaidea --build-from python:3.12-slim', 't-cmd', 9);
     await sleep(150);
@@ -343,7 +337,7 @@
     await raw('&nbsp;', 't-dim', 200);
 
     await raw('<span class="t-ok">[ OK ]</span> 安装完成，已进入交互模式。', 260);
-    await raw('<span class="t-dim">输入 </span><span class="t-key">help</span><span class="t-dim"> 查看可用命令，或按 </span><span class="t-key">↑</span><span class="t-dim"> 翻历史。</span>', 220);
+    await raw('<span class="t-dim">输入 </span><span class="t-key">help</span><span class="t-dim"> 查看可用命令。</span>', 220);
     await raw('&nbsp;', 't-dim', 160);
 
     busy = false;
@@ -355,7 +349,6 @@
 
   function enterShell(){
     phase = 'shell';
-    hint.innerHTML = '<b>help</b> 查看命令';
     promptLine = el('div','t-cmd');
     term.appendChild(promptLine);
     renderPrompt();
@@ -461,6 +454,18 @@
     out('  <span class="t-dim">4 packets transmitted, 4 packets received, 0.0% packet loss</span>');
   }
 
+  // ---- 虚拟文件表（ls 和 cat 共用，保证一致） ----
+  const VFS = {
+    'README.md':     { size: '1.2K', desc: '项目说明',   body: 'MetaIdea 的个人主页。\n单文件 HTML + 一点 JS，跑在 nginx 上，\n通过 Cloudflare Tunnel 暴露到公网。' },
+    'about.txt':     { size: '128B', desc: '个人简介',   body: '纪鸣宇 / MetaIdea\n网络工程 · 运维自动化\n求职中 · 实习岗' },
+    'todo.txt':      { size: '96B',  desc: '待办清单',   body: '- 把简历投出去\n- 学 k8s\n- 给服务器加个监控面板' },
+    'secret.txt':    { size: '12B',  desc: '机密',       body: 'sudo: OK' },
+    'app.py':        { size: '2.4K', desc: 'Flask 入口', body: 'from flask import Flask\napp = Flask(__name__)\n\n@app.route("/")\ndef index():\n    return open("templates/index.html").read()' },
+    'nginx.conf':    { size: '512B', desc: '反向代理',   body: 'server {\n    listen 8080;\n    root /opt/site;\n    index index.html;\n}' },
+    'entrypoint.sh': { size: '256B', desc: '启动脚本',   body: '#!/bin/sh\nexec gunicorn -b 0.0.0.0:8080 app:app' },
+    'LICENSE':       { size: '1.1K', desc: 'MIT 许可',   body: 'MIT License\n\nCopyright (c) 2026 MetaIdea' }
+  };
+
   // ---- 命令表 ----
   const COMMANDS = {
     help()
@@ -476,8 +481,8 @@
         ['contact','联系方式'],
         ['mc','Minecraft 服务器地址'],
         ['neofetch','系统信息'],
-        ['ls','看看有什么文件'],
-        ['cat','读取文件内容'],
+        ['ls','列出可读文件'],
+        ['cat','读取文件（配合 ls）'],
         ['install','重播安装过程'],
         ['date','当前时间'],
         ['uptime','运行时长'],
@@ -553,20 +558,37 @@
       out('  <span class="t-dim">■</span> <span class="t-warn">■</span> <span class="t-ok">■</span> <span class="t-dim">■ ■ ■ ■ ■</span>');
     },
     ls(){
-      out('  <span class="t-key">app.py</span>   <span class="t-dim">entrypoint.sh</span>  <span class="t-dim">nginx.conf</span>   <span class="t-dim">README.md</span>');
-      out('  <span class="t-key">static/</span>  <span class="t-key">templates/</span>     <span class="t-dim">LICENSE</span>');
+      const names = Object.keys(VFS);
+      out('  <span class="t-dim">total ' + (names.length + 2) + '</span>');
+      for(const n of names){
+        const f = VFS[n];
+        out('  <span class="t-dim">-rw-r--r--</span>  <span class="t-key">' + n.padEnd(14) + '</span> <span class="t-dim">' + f.size.padStart(5) + '</span>  <span class="t-dim">' + f.desc + '</span>');
+      }
+      out('  <span class="t-dim">drwxr-xr-x</span>  <span class="t-key">static/</span>        <span class="t-dim">    -</span>  <span class="t-dim">静态资源</span>');
+      out('  <span class="t-dim">drwxr-xr-x</span>  <span class="t-key">templates/</span>     <span class="t-dim">    -</span>  <span class="t-dim">页面模板</span>');
     },
     cat(arg){
-      const files = {
-        'readme.md': 'MetaIdea 的个人主页。技术上是一个单文件 HTML + 一点 JS，跑在 nginx 上。',
-        'about.txt': '纪鸣宇 / 网络工程 / 运维自动化 / 求职中',
-        'todo.txt': '- 把简历投出去\n- 学 k8s\n- 给服务器加个监控面板',
-        'secret.txt': 'sudo: OK'
-      };
-      if(!arg){ out('  <span class="t-err">cat: 缺少文件名</span>'); return; }
-      const k = arg.toLowerCase();
-      if(files[k]) out('  ' + escapeHtml(files[k]));
-      else out(`  <span class="t-err">cat: ${escapeHtml(arg)}: 没有那个文件或目录</span>`);
+      const names = Object.keys(VFS);
+      const keyNames = names.map(n => '<span class="t-key">' + n + '</span>').join('  ');
+      if(!arg){
+        out('  <span class="t-err">cat: 缺少文件名</span>');
+        out('  <span class="t-dim">用法: cat &lt;文件&gt;</span>');
+        return;
+      }
+      const k = arg.trim().toLowerCase();
+      const hit = names.find(n => n.toLowerCase() === k);
+      if(!hit){
+        const bare = k.replace(/\/+$/, '');
+        if(bare === 'static' || bare === 'templates'){
+          out('  <span class="t-err">cat: ' + escapeHtml(arg) + ': 是一个目录</span>');
+        } else {
+          out('  <span class="t-err">cat: ' + escapeHtml(arg) + ': 没有那个文件或目录</span>');
+        }
+        return;
+      }
+      const f = VFS[hit];
+      out('  <span class="t-dim">--- ' + hit + ' · ' + f.size + ' ---</span>');
+      for(const line of f.body.split('\n')) out('  ' + escapeHtml(line));
     },
     date(){
       const d = new Date();
@@ -589,7 +611,6 @@
     },
     exit(){
       out('<span class="t-dim">再见 👋</span>');
-      out('<span class="t-dim">（点击任意处重新开始）</span>');
       phase = 'idle';
       return true;
     },
@@ -643,7 +664,6 @@
     const fn = COMMANDS[key];
     if(!fn){
       out(`  <span class="t-err">zsh: command not found: ${escapeHtml(name)}</span>`);
-      out('  <span class="t-dim">输入 </span><span class="t-key">help</span><span class="t-dim"> 看看有哪些命令</span>');
       return;
     }
     return fn(arg);
