@@ -482,13 +482,12 @@
         ['uptime','运行时长'],
         ['clear','清屏'],
         ['exit','告辞'],
-        ['—— 彩蛋 ——',''],
-        ['moo / apt-get moo','🐄 超级牛力'],
-        ['cowsay <text>','让牛说句话'],
-        ['matrix','数字雨'],
-        ['ping <host>','假的 ping'],
-        ['fortune','随机一句'],
-        ['make sandwich','好的。']
+        ['moo / apt-get moo'],
+        ['cowsay <text>'],
+        ['matrix'],
+        ['ping <host>'],
+        ['fortune'],
+        ['make sandwich']
       ];
       for(const [c,d] of list){
         out(`  <span class="t-key">${c.padEnd(12)}</span><span class="t-dim">${d}</span>`);
@@ -497,9 +496,9 @@
     },
     about(){
       out('<span class="t-rule">== about ============================================</span>');
-      out('  纪鸣宇，网名 MetaIdea。');
+      out('  纪鸣宇，MetaIdea。');
       out('  泰州职业技术学院在读，方向是网络工程与运维自动化。');
-      out('  喜欢把重复的事情写成脚本，也喜欢折腾自建服务和硬件。');
+      out('  喜欢折腾自建服务和硬件。');
       out('  目前在找网络 / 运维方向的实习。');
       out('&nbsp;');
     },
@@ -548,14 +547,14 @@
       out('  <span class="t-dim">在游戏里「添加服务器」填上面这个地址即可。</span>');
     },
     neofetch(){
-      out('<span class="t-art">       .-.       </span>  <span class="t-key">guest@metaidea-r720</span>');
-      out('<span class="t-art">      |_|_       </span>  <span class="t-dim">-------------------</span>');
-      out('<span class="t-art">      |_|_|      </span>  <span class="t-key">OS</span>      Ubuntu 24.04 LTS');
-      out('<span class="t-art">      |_|_|_     </span>  <span class="t-key">Host</span>    Dell PowerEdge R720');
-      out('<span class="t-art">      |_|_|_|    </span>  <span class="t-key">Kernel</span>  7.0.0-44-generic');
-      out('<span class="t-art">      |_|_|_|    </span>  <span class="t-key">CPU</span>     40 core');
-      out('<span class="t-art">      |_|_|_|    </span>  <span class="t-key">Memory</span>  31 GB');
-      out('<span class="t-art">      |_|_|_|    </span>  <span class="t-key">Shell</span>   zsh 5.9');
+      out('<span class="t-art">      .-.      </span>  <span class="t-key">guest@metaidea-r720</span>');
+      out('<span class="t-art">      |_|      </span>  <span class="t-dim">-------------------</span>');
+      out('<span class="t-art">      |_|      </span>  <span class="t-key">OS</span>      Ubuntu 24.04 LTS');
+      out('<span class="t-art">      |_|      </span>  <span class="t-key">Host</span>    Dell PowerEdge R720');
+      out('<span class="t-art">      |_|      </span>  <span class="t-key">Kernel</span>  7.0.0-44-generic');
+      out('<span class="t-art">      |_|      </span>  <span class="t-key">CPU</span>     40 core');
+      out('<span class="t-art">      |_|      </span>  <span class="t-key">Memory</span>  31 GB');
+      out('<span class="t-art">      |_|      </span>  <span class="t-key">Shell</span>   zsh 5.9');
       out('  <span class="t-dim">■</span> <span class="t-warn">■</span> <span class="t-ok">■</span> <span class="t-dim">■ ■ ■ ■ ■</span>');
     },
     ls(){
