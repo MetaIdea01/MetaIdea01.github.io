@@ -489,21 +489,6 @@
       }
       out('&nbsp;');
     },
-    egg()
-    { 
-      out('<span class="t-rule">可用命令</span>');
-      const list = 
-      [
-        ['moo / apt-get moo'],
-        ['cowsay <text>'],
-        ['matrix'],
-        ['ping <host>'],
-        ['fortune'],
-        ['make sandwich']
-      ];
-      for(const [c,d] of list){
-        out(`  <span class="t-key">${c.padEnd(12)}</span><span class="t-dim">${d}</span>`);
-      }
     about(){
       out('<span class="t-rule">== about ============================================</span>');
       out('  纪鸣宇，MetaIdea。');
